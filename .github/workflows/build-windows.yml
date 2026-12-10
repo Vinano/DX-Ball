@@ -1,0 +1,78 @@
+name: Gerar DX-Ball para Windows
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - "icon.ico"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão do app (ex.: 1.0.1)"
+        required: false
+        default: "1.0.0"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Conferir se o jogo está na pasta app
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "app/index.html")) {
+            Write-Error "Não achei app/index.html. Copie o seu dxball.html para a pasta app e renomeie para index.html."
+            exit 1
+          }
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Reaproveitar compilações anteriores (cache)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: pake-cargo-${{ runner.os }}-v1
+
+      - name: Instalar o Pake
+        run: npm install -g pake-cli
+
+      - name: Empacotar o DX-Ball
+        shell: pwsh
+        run: |
+          $versao = "${{ github.event.inputs.versao }}"
+          if ([string]::IsNullOrWhiteSpace($versao)) { $versao = "1.0.0" }
+          pake ./app --name DXBall --title "DX-Ball" `
+            --icon ./icon.ico `
+            --width 1000 --height 760 --min-width 640 --min-height 480 `
+            --app-version $versao `
+            --targets x64 `
+            --keep-binary
+
+      - name: Separar os arquivos gerados
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force saida | Out-Null
+          Get-ChildItem -Recurse -File -Include *.msi, DXBall.exe |
+            Where-Object { $_.FullName -notmatch '\\saida\\' } |
+            Copy-Item -Destination saida
+          Get-ChildItem saida
+
+      - name: Disponibilizar para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: DXBall-Windows
+          path: saida/*
+          if-no-files-found: error
